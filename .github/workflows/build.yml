@@ -1,0 +1,48 @@
+# StackChan 펌웨어를 내 서버 주소로 빌드합니다. (GitHub에서 m5stack/StackChan 을 Fork 한 뒤, 이 파일을 .github/workflows/build.yml 로 넣으세요)
+name: Build StackChan firmware
+on:
+  workflow_dispatch:
+    inputs:
+      ota_url:
+        description: "내 서버 OTA 주소 (예: http://192.168.0.10:8003/xiaozhi/ota/ , 끝의 / 필수)"
+        required: true
+      wifi_ssid:
+        description: "Wi-Fi 이름 (2.4GHz). 비워두면 기기에 저장된 값을 씀"
+        required: false
+      wifi_pass:
+        description: "Wi-Fi 비밀번호"
+        required: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set server address
+        working-directory: firmware
+        env:
+          OTA_URL: ${{ inputs.ota_url }}
+          WIFI_SSID: ${{ inputs.wifi_ssid }}
+          WIFI_PASS: ${{ inputs.wifi_pass }}
+        run: |
+          touch sdkconfig.defaults
+          sed -i '/^CONFIG_OTA_URL=/d;/^CONFIG_WIFI_SSID=/d;/^CONFIG_WIFI_PASSWORD=/d' sdkconfig.defaults
+          echo "CONFIG_OTA_URL=\"$OTA_URL\"" >> sdkconfig.defaults
+          if [ -n "$WIFI_SSID" ]; then
+            echo "CONFIG_WIFI_SSID=\"$WIFI_SSID\"" >> sdkconfig.defaults
+            echo "CONFIG_WIFI_PASSWORD=\"$WIFI_PASS\"" >> sdkconfig.defaults
+          fi
+          grep CONFIG_OTA_URL sdkconfig.defaults
+      - name: Build
+        working-directory: firmware
+        run: |
+          . $IDF_PATH/export.sh
+          python3 fetch_repos.py
+          idf.py build
+          idf.py merge-bin || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stackchan-firmware
+          path: |
+            firmware/build/*.bin
+            firmware/build/flasher_args.json
